@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CLOCK CHALLENGE</title>
+    <style>
+        :root {
+            --bg-color: #000;
+            --text-color: #fff;
+            --feedback-color: transparent;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: background-color 0.2s;
+        }
+
+        #game-container {
+            text-align: center;
+            width: 400px;
+            padding: 20px;
+            border: 2px solid #fff;
+            position: relative;
+        }
+
+        canvas {
+            background: #fff;
+            border-radius: 50%;
+            margin-bottom: 20px;
+        }
+
+        #timer {
+            font-size: 24px;
+            margin-bottom: 10px;
+        }
+
+        #score {
+            font-size: 18px;
+            margin-bottom: 20px;
+        }
+
+        input {
+            background: transparent;
+            border: 2px solid #fff;
+            color: #fff;
+            font-family: inherit;
+            font-size: 24px;
+            padding: 10px;
+            width: 150px;
+            text-align: center;
+            outline: none;
+        }
+
+        input:focus {
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+        }
+
+        button {
+            background: transparent;
+            color: #fff;
+            border: 2px solid #fff;
+            padding: 10px 20px;
+            font-family: inherit;
+            font-size: 18px;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+
+        button:hover {
+            background: #fff;
+            color: #000;
+        }
+
+        .correct-flash { background-color: #004400 !important; }
+        .wrong-flash { background-color: #440000 !important; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="timer">TID: 30s</div>
+        <div id="score">RIGTIGE: 0</div>
+        
+        <canvas id="clockCanvas" width="300" height="300"></canvas>
+        
+        <div>
+            <input type="text" id="timeInput" placeholder="00:00" autocomplete="off" disabled>
+        </div>
+
+        <div id="overlay">
+            <h1 id="title">CLOCK CHALLENGE</h1>
+            <p id="msg">Hvor mange ure kan du gætte på 30 sekunder?</p>
+            <button id="start-btn">START SPIL</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('clockCanvas');
+        const ctx = canvas.getContext('2d');
+        const input = document.getElementById('timeInput');
+        const timerEl = document.getElementById('timer');
+        const scoreEl = document.getElementById('score');
+        const overlay = document.getElementById('overlay');
+        const startBtn = document.getElementById('start-btn');
+        const titleEl = document.getElementById('title');
+        const msgEl = document.getElementById('msg');
+
+        let score = 0;
+        let timeLeft = 30;
+        let gameActive = false;
+        let currentHour = 0;
+        let currentMinute = 0;
+        let timerInterval;
+
+        function drawClock(hour, minute) {
+            const radius = canvas.width / 2;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.translate(radius, radius);
+            
+            // Urskive
+            ctx.beginPath();
+            ctx.arc(0, 0, radius - 10, 0, 2 * Math.PI);
+            ctx.fillStyle = 'white';
+            ctx.fill();
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = 'black';
+            ctx.stroke();
+
+            // Tal
+            ctx.font = "bold 20px Arial";
+            ctx.fillStyle = "black";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            for (let num = 1; num <= 12; num++) {
+                let ang = num * Math.PI / 6;
+                ctx.rotate(ang);
+                ctx.translate(0, -radius + 40);
+                ctx.rotate(-ang);
+                ctx.fillText(num.toString(), 0, 0);
+                ctx.rotate(ang);
+                ctx.translate(0, radius - 40);
+                ctx.rotate(-ang);
+            }
+
+            // Minutviser
+            drawHand(ctx, (minute * Math.PI / 30), radius * 0.7, 4);
+            // Timeviser (med glidende overgang baseret på minutter)
+            drawHand(ctx, (hour * Math.PI / 6) + (minute * Math.PI / (6 * 60)), radius * 0.5, 8);
+
+            // Midterpunkt
+            ctx.beginPath();
+            ctx.arc(0, 0, 5, 0, 2 * Math.PI);
+            ctx.fillStyle = 'black';
+            ctx.fill();
+
+            ctx.translate(-radius, -radius);
+        }
+
+        function drawHand(ctx, pos, length, width) {
+            ctx.beginPath();
+            ctx.lineWidth = width;
+            ctx.lineCap = "round";
+            ctx.moveTo(0, 0);
+            ctx.rotate(pos);
+            ctx.lineTo(0, -length);
+            ctx.stroke();
+            ctx.rotate(-pos);
+        }
+
+        function newTime() {
+            currentHour = Math.floor(Math.random() * 12) + 1;
+            currentMinute = Math.floor(Math.random() * 12) * 5; // 0, 5, 10... 55
+            drawClock(currentHour, currentMinute);
+            input.value = "";
+        }
+
+        function checkAnswer() {
+            const val = input.value.trim().replace(/[:.]/g, "");
+            const target = `${currentHour}${currentMinute.toString().padStart(2, '0')}`;
+            
+            // Også tillad 00:XX for 12:XX hvis nødvendigt, men her holder vi os til 1-12
+            const targetAlt = currentHour === 12 ? `0${currentMinute.toString().padStart(2, '0')}` : null;
+
+            if (val === target || (targetAlt && val === targetAlt)) {
+                score++;
+                scoreEl.innerText = `RIGTIGE: ${score}`;
+                flashScreen('correct-flash');
+                newTime();
+            } else {
+                flashScreen('wrong-flash');
+                input.value = "";
+            }
+        }
+
+        function flashScreen(className) {
+            document.body.classList.add(className);
+            setTimeout(() => {
+                document.body.classList.remove(className);
+            }, 200);
+        }
+
+        function startGame() {
+            score = 0;
+            timeLeft = 30;
+            gameActive = true;
+            scoreEl.innerText = `RIGTIGE: ${score}`;
+            timerEl.innerText = `TID: ${timeLeft}s`;
+            overlay.classList.add('hidden');
+            input.disabled = false;
+            input.focus();
+            
+            newTime();
+
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                timerEl.innerText = `TID: ${timeLeft}s`;
+                if (timeLeft <= 0) endGame();
+            }, 1000);
+        }
+
+        function endGame() {
+            gameActive = false;
+            clearInterval(timerInterval);
+            input.disabled = true;
+            titleEl.innerText = "TIDEN ER GÅET!";
+            msgEl.innerText = `Du nåede at gætte ${score} ure rigtigt!`;
+            startBtn.innerText = "PRØV IGEN";
+            overlay.classList.remove('hidden');
+        }
+
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && gameActive) {
+                checkAnswer();
+            }
+        });
+
+        startBtn.addEventListener('click', startGame);
+
+        // Initial tegning af et ur som dekoration
+        drawClock(10, 10);
+    </script>
+</body>
+</html>
