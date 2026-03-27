@@ -21,8 +21,8 @@
     let ctx;
 
     onMount(() => {
-        // Forbind til serveren (lokalt 3001)
-        socket = io("http://localhost:3001");
+        // Forbind til serveren (automatisk samme domæne i produktion)
+        socket = io();
 
         socket.on('lobby-created', (data) => {
             currentRoomId = data.roomId;

@@ -2,17 +2,23 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
+const path = require('path');
 
 const app = express();
 app.use(cors());
 
+// Serve static files from the Svelte build directory
+app.use(express.static(path.join(__dirname, '../client/dist')));
+
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: "*", // I produktion bør dette være jeres Vercel/Render URL
+    origin: "*", 
     methods: ["GET", "POST"]
   }
 });
+
+// ... rest of the socket logic ... (skip down to the bottom)
 
 // Gemmer lobby-data: { roomId: { players: [], gameStarted: false, currentClock: { h, m }, timeLeft: 30 } }
 const lobbies = {};
@@ -129,6 +135,11 @@ io.on('connection', (socket) => {
       }
     }
   });
+});
+
+// Catch-all route to serve the Svelte app
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, '../client/dist/index.html'));
 });
 
 const PORT = process.env.PORT || 3001;
