@@ -1,6 +1,7 @@
 <script>
     import { onMount } from 'svelte';
     import { io } from 'socket.io-client';
+    import confetti from 'canvas-confetti';
 
     // Spil-tilstande (Runes i Svelte 5)
     let socket = $state(null);
@@ -13,22 +14,38 @@
     let currentClock = $state({ h: 10, m: 10 });
     let score = $derived(players.find(p => p.id === socket?.id)?.score || 0);
     let guessInput = $state("");
-    let feedbackColor = $state("transparent");
     let isHost = $derived(players.find(p => p.id === socket?.id)?.isHost || false);
     let leaderboard = $derived([...players].sort((a, b) => b.score - a.score));
 
+    // UI Effekter
+    let isShaking = $state(false);
     let canvas;
     let ctx;
 
+    function formatClockForConsole(clock) {
+        return `${clock.h}:${clock.m.toString().padStart(2, '0')}`;
+    }
+
+    function formatAnswerDigits(clock) {
+        return `${clock.h}${clock.m.toString().padStart(2, '0')}`;
+    }
+
     onMount(() => {
-        // Forbind til serveren (automatisk samme domæne i produktion)
         socket = io();
 
+        socket.on('connect', () => {
+            console.log('Forbundet til serveren!', socket.id);
+        });
+
+        socket.on('disconnect', () => {
+            console.log('Forbindelse mistet!');
+        });
+
         socket.on('lobby-created', (data) => {
+            console.log('Lobby oprettet:', data);
             currentRoomId = data.roomId;
             players = data.players;
             gameState = "IN_LOBBY";
-            // Opdater URL så man kan kopiere linket (simuleret her)
             window.history.pushState({}, '', `?room=${data.roomId}`);
         });
 
@@ -37,6 +54,7 @@
         });
 
         socket.on('joined-successfully', (data) => {
+            console.log('Joinede succesfuldt:', data);
             currentRoomId = data.roomId;
             players = data.players;
             gameState = "IN_LOBBY";
@@ -46,7 +64,8 @@
             currentClock = data.clock;
             timeLeft = data.timeLeft;
             gameState = "PLAYING";
-            drawClock();
+            console.log(`[ClockTest] Correct answer: ${formatClockForConsole(data.clock)} (digits: ${formatAnswerDigits(data.clock)})`);
+            setTimeout(drawClock, 10);
         });
 
         socket.on('timer-update', (t) => {
@@ -56,12 +75,21 @@
         socket.on('new-round', (data) => {
             currentClock = data.clock;
             players = data.players;
-            flashScreen("#004400");
+            console.log(`[ClockTest] Correct answer: ${formatClockForConsole(data.clock)} (digits: ${formatAnswerDigits(data.clock)})`);
+
+            // Konfetti ved rigtigt gæt (hvis vi selv er den spiller der gættede det, eller bare for at fejre!)
+            confetti({
+                particleCount: 100,
+                spread: 70,
+                origin: { y: 0.6 },
+                colors: ['#00ffcc', '#ff00ff', '#ffffff']
+            });
+
             drawClock();
         });
 
         socket.on('wrong-answer', () => {
-            flashScreen("#440000");
+            triggerShake();
         });
 
         socket.on('game-over', (finalPlayers) => {
@@ -73,26 +101,21 @@
             players = updatedPlayers;
         });
 
-        socket.on('error', (msg) => {
-            alert(msg);
-        });
+        socket.on('error', (msg) => alert(msg));
 
-        // Tjek om der er et roomId i URL'en
         const urlParams = new URLSearchParams(window.location.search);
         const roomFromUrl = urlParams.get('room');
-        if (roomFromUrl) {
-            roomIdInput = roomFromUrl;
-        }
+        if (roomFromUrl) roomIdInput = roomFromUrl;
     });
 
     function createLobby() {
-        if (!playerName) return alert("Indtast dit navn!");
+        if (!playerName) return;
         socket.emit('create-lobby', playerName);
     }
 
     function joinLobby() {
-        if (!playerName || !roomIdInput) return alert("Indtast navn og rum-ID!");
-        socket.emit('join-lobby', { roomId: roomIdInput, playerName });
+        if (!playerName || !roomIdInput) return;
+        socket.emit('join-lobby', { roomId: roomIdInput.toUpperCase(), playerName });
     }
 
     function startGame() {
@@ -106,71 +129,106 @@
         }
     }
 
-    function flashScreen(color) {
-        feedbackColor = color;
-        setTimeout(() => feedbackColor = "transparent", 200);
+    function triggerShake() {
+        isShaking = true;
+        setTimeout(() => isShaking = false, 500);
     }
 
-    // Ur-tegning (genbrugt fra din original)
     function drawClock() {
         if (!canvas) return;
         ctx = canvas.getContext('2d');
         const { h, m } = currentClock;
         const radius = canvas.width / 2;
+        const clockRadius = radius * 0.9;
+        
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.save();
         ctx.translate(radius, radius);
         
-        // Urskive
+        // 1. Urskive (Ydre ring)
         ctx.beginPath();
-        ctx.arc(0, 0, radius - 10, 0, 2 * Math.PI);
-        ctx.fillStyle = 'white';
+        ctx.arc(0, 0, clockRadius, 0, 2 * Math.PI);
+        ctx.fillStyle = '#1a1a2e';
         ctx.fill();
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = 'black';
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = '#4ecca3'; // Neon Mint
         ctx.stroke();
 
-        // Tal
-        ctx.font = "bold 20px Arial";
-        ctx.fillStyle = "black";
+        // Indre skygge/glød
+        ctx.beginPath();
+        ctx.arc(0, 0, clockRadius - 5, 0, 2 * Math.PI);
+        ctx.strokeStyle = 'rgba(78, 204, 163, 0.2)';
+        ctx.lineWidth = 15;
+        ctx.stroke();
+
+        // 2. Markeringer (Minutter og timer)
+        for (let i = 0; i < 60; i++) {
+            const angle = (i * Math.PI) / 30;
+            const isHour = i % 5 === 0;
+            
+            ctx.beginPath();
+            ctx.rotate(angle);
+            
+            if (isHour) {
+                ctx.moveTo(0, -clockRadius + 15);
+                ctx.lineTo(0, -clockRadius + 45);
+                ctx.lineWidth = 6;
+                ctx.strokeStyle = '#ffffff';
+            } else {
+                ctx.moveTo(0, -clockRadius + 15);
+                ctx.lineTo(0, -clockRadius + 25);
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+            }
+            
+            ctx.stroke();
+            ctx.rotate(-angle);
+        }
+
+        // 3. Tal
+        ctx.font = "bold 32px 'Outfit', sans-serif";
+        ctx.fillStyle = "#ffffff";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         for (let num = 1; num <= 12; num++) {
             let ang = num * Math.PI / 6;
-            ctx.rotate(ang);
-            ctx.translate(0, -radius + 40);
-            ctx.rotate(-ang);
-            ctx.fillText(num.toString(), 0, 0);
-            ctx.rotate(ang);
-            ctx.translate(0, radius - 40);
-            ctx.rotate(-ang);
+            let dist = clockRadius - 80;
+            ctx.fillText(num.toString(), Math.sin(ang) * dist, -Math.cos(ang) * dist);
         }
 
+        // 4. Visere
         // Minutviser
-        drawHand((m * Math.PI / 30), radius * 0.7, 4);
+        drawHand((m * Math.PI / 30), clockRadius * 0.75, 8, '#4ecca3');
         // Timeviser
-        drawHand((h * Math.PI / 6) + (m * Math.PI / (6 * 60)), radius * 0.5, 8);
+        drawHand((h * Math.PI / 6) + (m * Math.PI / (6 * 60)), clockRadius * 0.5, 14, '#ffffff');
 
-        // Midterpunkt
+        // 5. Midterpunkt (Center cap)
         ctx.beginPath();
-        ctx.arc(0, 0, 5, 0, 2 * Math.PI);
-        ctx.fillStyle = 'black';
+        ctx.arc(0, 0, 12, 0, 2 * Math.PI);
+        ctx.fillStyle = '#4ecca3';
         ctx.fill();
+        ctx.strokeStyle = '#1a1a2e';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        
         ctx.restore();
     }
 
-    function drawHand(pos, length, width) {
+    function drawHand(pos, length, width, color) {
+        ctx.save();
         ctx.beginPath();
         ctx.lineWidth = width;
         ctx.lineCap = "round";
+        ctx.strokeStyle = color;
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = color;
         ctx.moveTo(0, 0);
         ctx.rotate(pos);
         ctx.lineTo(0, -length);
         ctx.stroke();
-        ctx.rotate(-pos);
+        ctx.restore();
     }
 
-    // Tegn uret når vi skifter til PLAYING eller når currentClock ændrer sig
     $effect(() => {
         if (gameState === "PLAYING" || gameState === "LOBBY_SELECT") {
             setTimeout(drawClock, 10);
@@ -178,99 +236,124 @@
     });
 </script>
 
-<div class="app-container" style="background-color: {feedbackColor}">
-    <div id="game-container">
-        
-        {#if gameState === "LOBBY_SELECT"}
-            <div id="overlay">
-                <h1>CLOCK CHALLENGE</h1>
-                <p>Opret eller deltag i en lobby for at dyste!</p>
-                <input type="text" bind:value={playerName} placeholder="Dit navn" class="main-input" />
-                <div class="actions">
-                    <button onclick={createLobby}>OPRET LOBBY</button>
-                    <div class="divider">ELLER</div>
-                    <input type="text" bind:value={roomIdInput} placeholder="Rum ID" class="id-input" />
-                    <button onclick={joinLobby}>DELTAG</button>
-                </div>
-                <canvas bind:this={canvas} width="200" height="200" style="margin-top: 20px;"></canvas>
-            </div>
-
-        {:else if gameState === "IN_LOBBY"}
-            <div id="overlay">
-                <h1>LOBBY: {currentRoomId}</h1>
-                <p>Send linket eller koden til dine venner!</p>
-                
-                <div class="player-list">
-                    <h3>Spillere ({players.length}):</h3>
-                    <ul>
-                        {#each players as player}
-                            <li>{player.name} {player.isHost ? "⭐" : ""}</li>
-                        {/each}
-                    </ul>
-                </div>
-
-                {#if isHost}
-                    <button onclick={startGame} disabled={players.length < 1}>START SPIL FOR ALLE</button>
-                {:else}
-                    <p>Venter på at værten starter...</p>
-                {/if}
-            </div>
-
-        {:else if gameState === "PLAYING"}
-            <div id="timer">TID: {timeLeft}s</div>
-            <div id="score">DINE POINT: {score}</div>
+<div class="app-container {isShaking ? 'shake' : ''}">
+    
+    {#if gameState === "LOBBY_SELECT"}
+        <div class="card glass">
+            <h1 class="neon-text">CLOCK CHALLENGE</h1>
+            <p>Vælg dit navn og hop ind i kampen!</p>
             
-            <canvas bind:this={canvas} width="300" height="300"></canvas>
-            
-            <div>
-                <input 
-                    type="text" 
-                    bind:value={guessInput} 
-                    onkeypress={submitGuess}
-                    placeholder="00:00" 
-                    class="game-input"
-                    autofocus
-                />
+            <div class="form-group">
+                <input type="text" bind:value={playerName} placeholder="Dit navn..." class="primary-input" />
             </div>
 
-            <div class="live-leaderboard">
-                <h3>STILLING:</h3>
-                {#each leaderboard as player}
-                    <div class="lb-row">
-                        <span>{player.name}:</span>
-                        <span>{player.score}</span>
+            <div class="actions">
+                <button class="btn-primary" onclick={createLobby}>OPRET NYT RUM</button>
+                <div class="divider">ELLER DELTAG I EKSISTERENDE</div>
+                <div class="join-group">
+                    <input type="text" bind:value={roomIdInput} placeholder="KODE" class="code-input" />
+                    <button class="btn-secondary" onclick={joinLobby}>DELTAG</button>
+                </div>
+            </div>
+
+            <div class="preview-clock">
+                 <canvas bind:this={canvas} width="220" height="220"></canvas>
+            </div>
+        </div>
+
+    {:else if gameState === "IN_LOBBY"}
+        <div class="card glass">
+            <div class="lobby-header">
+                <span class="badge">KODE: {currentRoomId}</span>
+                <h1 class="neon-text">VENTEVÆRELSE</h1>
+            </div>
+            
+            <div class="player-grid">
+                {#each players as player}
+                    <div class="player-card">
+                        <div class="avatar">{player.name[0]}</div>
+                        <div class="p-name">{player.name} {player.isHost ? "👑" : ""}</div>
                     </div>
                 {/each}
             </div>
 
-        {:else if gameState === "GAME_OVER"}
-            <div id="overlay">
-                <h1>TIDEN ER GÅET!</h1>
-                <div class="final-results">
-                    <h3>RESULTATER:</h3>
-                    {#each leaderboard as player, i}
-                        <div class="result-row {i === 0 ? 'winner' : ''}">
-                            #{i+1} {player.name} - {player.score} point
-                        </div>
-                    {/each}
-                </div>
+            <div class="lobby-footer">
                 {#if isHost}
-                    <button onclick={startGame}>SPIL IGEN</button>
+                    <button class="btn-primary" onclick={startGame} disabled={players.length < 1}>START SPILLET</button>
+                {:else}
+                    <div class="loading-dots">Venter på værten</div>
                 {/if}
-                <button onclick={() => location.reload()}>HOVEDMENU</button>
             </div>
-        {/if}
+        </div>
 
-    </div>
+    {:else if gameState === "PLAYING"}
+        <div class="game-layout">
+            <div class="top-bar glass">
+                <div class="stat"><span class="label">TID:</span> <span class="val {timeLeft < 10 ? 'danger' : ''}">{timeLeft}s</span></div>
+                <div class="stat"><span class="label">POINT:</span> <span class="val highlight">{score}</span></div>
+                <div class="stat"><span class="label">RUM:</span> <span class="val">{currentRoomId}</span></div>
+            </div>
+            
+            <div class="clock-display">
+                <canvas bind:this={canvas} width="450" height="450"></canvas>
+            </div>
+            
+            <div class="input-area">
+                <input 
+                    type="text" 
+                    bind:value={guessInput} 
+                    onkeypress={submitGuess}
+                    placeholder="HH:MM" 
+                    class="huge-input"
+                    autofocus
+                />
+            </div>
+
+            <div class="sidebar glass">
+                <h3>STILLING</h3>
+                {#each leaderboard as player}
+                    <div class="leader-row">
+                        <span class="ln">{player.name}</span>
+                        <span class="lp">{player.score}</span>
+                    </div>
+                {/each}
+            </div>
+        </div>
+
+    {:else if gameState === "GAME_OVER"}
+        <div class="card glass result-card">
+            <h1 class="neon-text">FINAL SCORE</h1>
+            
+            <div class="podium">
+                {#each leaderboard.slice(0, 3) as player, i}
+                    <div class="podium-place place-{i+1}">
+                        <div class="p-avatar">{player.name[0]}</div>
+                        <div class="p-score">{player.score}</div>
+                        <div class="p-name">{player.name}</div>
+                    </div>
+                {/each}
+            </div>
+
+            <div class="actions">
+                {#if isHost}
+                    <button class="btn-primary" onclick={startGame}>SPIL IGEN</button>
+                {/if}
+                <button class="btn-secondary" onclick={() => location.reload()}>HOVEDMENU</button>
+            </div>
+        </div>
+    {/if}
 </div>
 
 <style>
+    @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;700&display=swap');
+
     :global(body) {
         margin: 0;
         padding: 0;
-        background: #000;
+        background: #0d0d15;
         color: #fff;
-        font-family: 'Courier New', Courier, monospace;
+        font-family: 'Outfit', sans-serif;
+        overflow: hidden;
     }
 
     .app-container {
@@ -279,74 +362,206 @@
         display: flex;
         justify-content: center;
         align-items: center;
-        transition: background-color 0.2s;
+        background: radial-gradient(circle at center, #1a1a2e 0%, #0d0d15 100%);
     }
 
-    #game-container {
+    .glass {
+        background: rgba(255, 255, 255, 0.05);
+        backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 24px;
+        box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    }
+
+    .card {
+        width: 100%;
+        max-width: 500px;
+        padding: 40px;
         text-align: center;
-        width: 450px;
-        padding: 30px;
-        border: 2px solid #fff;
-        position: relative;
-        background: rgba(0,0,0,0.8);
     }
 
-    canvas {
-        background: #fff;
-        border-radius: 50%;
-        margin-bottom: 20px;
-    }
-
-    #timer { font-size: 24px; margin-bottom: 10px; }
-    #score { font-size: 18px; margin-bottom: 20px; }
-
-    input {
-        background: transparent;
-        border: 2px solid #fff;
+    .neon-text {
+        font-size: 3rem;
+        font-weight: 700;
+        margin-bottom: 10px;
         color: #fff;
+        text-shadow: 0 0 10px rgba(78, 204, 163, 0.5), 0 0 20px rgba(78, 204, 163, 0.3);
+        letter-spacing: 2px;
+    }
+
+    .btn-primary {
+        background: #4ecca3;
+        color: #1a1a2e;
+        border: none;
+        padding: 16px 32px;
+        border-radius: 12px;
+        font-weight: 700;
+        font-size: 1.1rem;
+        cursor: pointer;
+        transition: all 0.2s;
+        width: 100%;
+        margin-bottom: 15px;
+    }
+
+    .btn-primary:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(78, 204, 163, 0.4);
+        background: #45b691;
+    }
+
+    .btn-secondary {
+        background: rgba(255, 255, 255, 0.1);
+        color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        padding: 14px 24px;
+        border-radius: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .btn-secondary:hover {
+        background: rgba(255, 255, 255, 0.2);
+    }
+
+    .primary-input, .huge-input, .code-input {
+        background: rgba(0,0,0,0.3);
+        border: 2px solid rgba(255,255,255,0.1);
+        color: #fff;
+        padding: 15px;
+        border-radius: 12px;
         font-family: inherit;
-        padding: 10px;
+        font-size: 1.2rem;
         text-align: center;
+        width: 100%;
+        box-sizing: border-box;
+        margin-bottom: 20px;
+        transition: border-color 0.2s;
+    }
+
+    .primary-input:focus, .huge-input:focus {
+        border-color: #4ecca3;
         outline: none;
     }
 
-    .main-input { width: 80%; font-size: 20px; margin-bottom: 20px; }
-    .id-input { width: 100px; font-size: 16px; margin-right: 10px; }
-    .game-input { width: 150px; font-size: 32px; }
-
-    button {
-        background: transparent;
-        color: #fff;
-        border: 2px solid #fff;
-        padding: 10px 20px;
-        font-family: inherit;
-        font-size: 18px;
-        cursor: pointer;
-        margin-top: 10px;
+    /* Game Layout */
+    .game-layout {
+        display: grid;
+        grid-template-columns: 1fr 450px 1fr;
+        grid-template-rows: auto 1fr auto;
+        gap: 20px;
+        width: 95vw;
+        height: 90vh;
+        align-items: center;
     }
 
-    button:hover { background: #fff; color: #000; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-
-    .actions { margin-top: 20px; }
-    .divider { margin: 15px 0; font-size: 12px; opacity: 0.6; }
-
-    .player-list ul { list-style: none; padding: 0; }
-    .player-list li { font-size: 18px; margin: 5px 0; }
-
-    .live-leaderboard {
-        margin-top: 30px;
-        border-top: 1px solid #444;
-        padding-top: 10px;
+    .top-bar {
+        grid-column: 1 / 4;
+        display: flex;
+        justify-content: space-around;
+        padding: 15px;
     }
-    .lb-row {
+
+    .stat {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+
+    .stat .label { font-size: 0.8rem; opacity: 0.6; }
+    .stat .val { font-size: 1.8rem; font-weight: 700; }
+    .stat .highlight { color: #4ecca3; }
+    .stat .danger { color: #ff5f5f; }
+
+    .clock-display {
+        grid-column: 2;
+        display: flex;
+        justify-content: center;
+    }
+
+    .sidebar {
+        grid-column: 3;
+        padding: 20px;
+        height: 400px;
+        overflow-y: auto;
+    }
+
+    .huge-input {
+        grid-column: 2;
+        font-size: 4rem;
+        padding: 20px;
+        border-radius: 20px;
+        background: rgba(78, 204, 163, 0.05);
+        border: 3px solid rgba(78, 204, 163, 0.2);
+    }
+
+    .leader-row {
         display: flex;
         justify-content: space-between;
-        font-size: 14px;
-        margin: 2px 0;
+        padding: 10px;
+        border-bottom: 1px solid rgba(255,255,255,0.1);
     }
 
-    .final-results { margin-bottom: 20px; width: 100%; }
-    .result-row { padding: 10px; border-bottom: 1px solid #333; }
-    .winner { color: #0f0; font-weight: bold; font-size: 24px; border: 1px solid #0f0; }
+    /* Podium */
+    .podium {
+        display: flex;
+        justify-content: center;
+        align-items: flex-end;
+        gap: 20px;
+        margin: 40px 0;
+    }
+
+    .podium-place {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+
+    .place-1 .p-avatar { width: 80px; height: 80px; border: 4px solid #gold; background: gold; color: #000; font-size: 2rem; }
+    .p-avatar {
+        width: 60px; height: 60px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #4ecca3;
+        color: #1a1a2e;
+        font-weight: 700;
+        margin-bottom: 10px;
+    }
+
+    /* Animations */
+    .shake {
+        animation: shake-anim 0.5s cubic-bezier(.36,.07,.19,.97) both;
+    }
+
+    @keyframes shake-anim {
+        10%, 90% { transform: translate3d(-1px, 0, 0); }
+        20%, 80% { transform: translate3d(2px, 0, 0); }
+        30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+        40%, 60% { transform: translate3d(4px, 0, 0); }
+    }
+
+    .shake::after {
+        content: '';
+        position: fixed;
+        top: 0; left: 0; right: 0; bottom: 0;
+        background: rgba(255, 95, 95, 0.1);
+        pointer-events: none;
+        z-index: 1000;
+    }
+
+    .loading-dots:after {
+        content: ' .';
+        animation: dots 1.5s steps(5, end) infinite;
+    }
+
+    @keyframes dots {
+        0%, 20% { color: rgba(0,0,0,0); text-shadow: .25em 0 0 rgba(0,0,0,0), .5em 0 0 rgba(0,0,0,0); }
+        40% { color: white; text-shadow: .25em 0 0 rgba(0,0,0,0), .5em 0 0 rgba(0,0,0,0); }
+        60% { text-shadow: .25em 0 0 white, .5em 0 0 rgba(0,0,0,0); }
+        80%, 100% { text-shadow: .25em 0 0 white, .5em 0 0 white; }
+    }
 </style>
+
+

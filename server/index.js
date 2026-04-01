@@ -33,12 +33,31 @@ function generateNewClock() {
   return { h, m };
 }
 
+function formatClock(clock) {
+  return `${clock.h}:${clock.m.toString().padStart(2, '0')}`;
+}
+
+function getAcceptedGuesses(clock) {
+  const mm = clock.m.toString().padStart(2, '0');
+  const h = clock.h.toString();
+  const hh = h.padStart(2, '0');
+  const accepted = new Set([`${h}${mm}`, `${hh}${mm}`]);
+
+  if (clock.h === 12) {
+    accepted.add(`0${mm}`);
+    accepted.add(`00${mm}`);
+  }
+
+  return accepted;
+}
+
 io.on('connection', (socket) => {
   console.log('Bruger forbundet:', socket.id);
 
   // Opret lobby
   socket.on('create-lobby', (playerName) => {
     const roomId = generateRoomId();
+    console.log(`Lobby oprettet: ${roomId} af ${playerName}`);
     socket.join(roomId);
     
     lobbies[roomId] = {
@@ -53,14 +72,18 @@ io.on('connection', (socket) => {
 
   // Deltag i lobby
   socket.on('join-lobby', ({ roomId, playerName }) => {
+    console.log(`Forsøg på at deltage i rum: ${roomId} af ${playerName}`);
     const lobby = lobbies[roomId];
+    
     if (lobby && !lobby.gameStarted) {
       socket.join(roomId);
       lobby.players.push({ id: socket.id, name: playerName, score: 0, isHost: false });
       
+      console.log(`Spiller ${playerName} tilføjet til ${roomId}`);
       io.to(roomId).emit('player-joined', lobby.players);
       socket.emit('joined-successfully', { roomId, players: lobby.players });
     } else {
+      console.log(`Fejl: Rum ${roomId} findes ikke eller er startet.`);
       socket.emit('error', 'Lobbyen findes ikke eller spillet er allerede startet.');
     }
   });
@@ -72,6 +95,7 @@ io.on('connection', (socket) => {
       lobby.gameStarted = true;
       lobby.timeLeft = 30;
       lobby.currentClock = generateNewClock();
+      console.log(`[Clock][${roomId}] Start round -> ${formatClock(lobby.currentClock)}`);
       
       io.to(roomId).emit('game-starting', { 
         clock: lobby.currentClock, 
@@ -105,12 +129,14 @@ io.on('connection', (socket) => {
     const player = lobby.players.find(p => p.id === socket.id);
     if (!player) return;
 
-    const target = `${lobby.currentClock.h}${lobby.currentClock.m.toString().padStart(2, '0')}`;
-    const targetAlt = lobby.currentClock.h === 12 ? `0${lobby.currentClock.m.toString().padStart(2, '0')}` : null;
+    const normalizedGuess = String(guess ?? '').trim().replace(/[:.\s]/g, '');
+    const acceptedGuesses = getAcceptedGuesses(lobby.currentClock);
 
-    if (guess === target || (targetAlt && guess === targetAlt)) {
+    if (acceptedGuesses.has(normalizedGuess)) {
       player.score++;
+      console.log(`[Clock][${roomId}] ${player.name} guessed correctly (${normalizedGuess}). Previous clock: ${formatClock(lobby.currentClock)}`);
       lobby.currentClock = generateNewClock(); // Alle får et nyt ur når én gætter rigtigt
+      console.log(`[Clock][${roomId}] New round -> ${formatClock(lobby.currentClock)}`);
       io.to(roomId).emit('new-round', { 
         clock: lobby.currentClock, 
         players: lobby.players 
@@ -146,3 +172,5 @@ const PORT = process.env.PORT || 3001;
 server.listen(PORT, () => {
   console.log(`Server kører på port ${PORT}`);
 });
+
+
