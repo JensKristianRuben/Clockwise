@@ -29,14 +29,6 @@
         guessInput.length > 2 ? `${guessInput.slice(0, -2)}:${guessInput.slice(-2)}` : guessInput
     );
 
-    function formatClockForConsole(clock) {
-        return `${clock.h}:${clock.m.toString().padStart(2, '0')}`;
-    }
-
-    function formatAnswerDigits(clock) {
-        return `${clock.h}${clock.m.toString().padStart(2, '0')}`;
-    }
-
     onMount(() => {
         const mq = window.matchMedia(mobileQuery);
         mq.addEventListener('change', (e) => isMobile = e.matches);
@@ -74,7 +66,6 @@
             currentClock = data.clock;
             timeLeft = data.timeLeft;
             gameState = "PLAYING";
-            console.log(`[ClockTest] Correct answer: ${formatClockForConsole(data.clock)} (digits: ${formatAnswerDigits(data.clock)})`);
             setTimeout(drawClock, 10);
         });
 
@@ -85,7 +76,6 @@
         socket.on('new-round', (data) => {
             currentClock = data.clock;
             players = data.players;
-            console.log(`[ClockTest] Correct answer: ${formatClockForConsole(data.clock)} (digits: ${formatAnswerDigits(data.clock)})`);
 
             // Konfetti ved rigtigt gæt (hvis vi selv er den spiller der gættede det, eller bare for at fejre!)
             confetti({
