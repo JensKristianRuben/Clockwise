@@ -261,7 +261,7 @@
     
     {#if gameState === "LOBBY_SELECT"}
         <main class="start">
-            <h1>Clock Challenge</h1>
+            <h1>Clockwise</h1>
 
             <input type="text" bind:value={playerName} placeholder="Dit navn" aria-label="Dit navn" />
             <button class="start-primary" onclick={createLobby}>Opret rum</button>
