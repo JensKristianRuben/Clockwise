@@ -249,7 +249,7 @@
     }
 
     $effect(() => {
-        if (gameState === "PLAYING" || gameState === "LOBBY_SELECT") {
+        if (gameState === "PLAYING") {
             setTimeout(drawClock, 10);
         }
     });
@@ -257,30 +257,22 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="app-container {isShaking ? 'shake' : ''}">
+<div class="app-container {isShaking ? 'shake' : ''}" class:light={gameState === "LOBBY_SELECT"}>
     
     {#if gameState === "LOBBY_SELECT"}
-        <div class="card glass">
-            <h1 class="neon-text">CLOCK CHALLENGE</h1>
-            <p>Vælg dit navn og hop ind i kampen!</p>
-            
-            <div class="form-group">
-                <input type="text" bind:value={playerName} placeholder="Dit navn..." class="primary-input" />
-            </div>
+        <main class="start">
+            <h1>Clockwise</h1>
 
-            <div class="actions">
-                <button class="btn-primary" onclick={createLobby}>OPRET NYT RUM</button>
-                <div class="divider">ELLER DELTAG I EKSISTERENDE</div>
-                <div class="join-group">
-                    <input type="text" bind:value={roomIdInput} placeholder="KODE" class="code-input" />
-                    <button class="btn-secondary" onclick={joinLobby}>DELTAG</button>
-                </div>
-            </div>
+            <input type="text" bind:value={playerName} placeholder="Dit navn" aria-label="Dit navn" />
+            <button class="start-primary" onclick={createLobby}>Opret rum</button>
 
-            <div class="preview-clock">
-                 <canvas bind:this={canvas} width="220" height="220"></canvas>
+            <hr />
+
+            <div class="start-join">
+                <input type="text" bind:value={roomIdInput} placeholder="Rumkode" aria-label="Rumkode" />
+                <button onclick={joinLobby}>Deltag</button>
             </div>
-        </div>
+        </main>
 
     {:else if gameState === "IN_LOBBY"}
         <div class="card glass">
@@ -404,6 +396,78 @@
         background: radial-gradient(circle at center, #1a1a2e 0%, #0d0d15 100%);
     }
 
+    /* Startside */
+    .app-container.light {
+        background: #f5f5f3;
+        color: #1f2328;
+    }
+
+    .start {
+        width: 100%;
+        max-width: 320px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .start h1 {
+        margin: 0 0 20px;
+        font-size: 1.6rem;
+        text-align: center;
+    }
+
+    .start input, .start button {
+        height: 48px;
+        border-radius: 6px;
+        font: inherit;
+        font-size: 1rem;
+    }
+
+    .start input {
+        width: 100%;
+        padding: 0 14px;
+        border: 1px solid #c9ccd1;
+        background: #fff;
+        color: #1f2328;
+    }
+
+    .start button {
+        padding: 0 20px;
+        border: 1px solid #1f3a5f;
+        background: transparent;
+        color: #1f3a5f;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    .start .start-primary {
+        background: #1f3a5f;
+        color: #fff;
+    }
+
+    .start input:focus-visible, .start button:focus-visible {
+        outline: 2px solid #1f3a5f;
+        outline-offset: 2px;
+    }
+
+    .start hr {
+        width: 100%;
+        border: 0;
+        border-top: 1px solid #dcdee1;
+        margin: 8px 0;
+    }
+
+    .start-join {
+        display: flex;
+        gap: 8px;
+    }
+
+    .start-join input {
+        flex: 1;
+        min-width: 0;
+    }
+
     .glass {
         background: rgba(255, 255, 255, 0.05);
         backdrop-filter: blur(12px);
@@ -463,7 +527,7 @@
         background: rgba(255, 255, 255, 0.2);
     }
 
-    .primary-input, .huge-input, .code-input {
+    .huge-input {
         background: rgba(0,0,0,0.3);
         border: 2px solid rgba(255,255,255,0.1);
         color: #fff;
@@ -478,7 +542,7 @@
         transition: border-color 0.2s;
     }
 
-    .primary-input:focus, .huge-input:focus {
+    .huge-input:focus {
         border-color: #4ecca3;
         outline: none;
     }
@@ -615,9 +679,6 @@
 
         .card { padding: 24px 18px; }
         .neon-text { font-size: 2rem; }
-        .preview-clock { display: none; }
-        .join-group { display: flex; gap: 10px; }
-        .join-group .code-input { flex: 1; min-width: 0; margin: 0; }
         .podium { gap: 12px; margin: 24px 0; }
 
         .game-layout {
