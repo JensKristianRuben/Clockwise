@@ -22,15 +22,17 @@
     let canvas;
     let ctx;
 
-    function formatClockForConsole(clock) {
-        return `${clock.h}:${clock.m.toString().padStart(2, '0')}`;
-    }
-
-    function formatAnswerDigits(clock) {
-        return `${clock.h}${clock.m.toString().padStart(2, '0')}`;
-    }
+    // Mobil/touch: eget taltastatur i stedet for telefonens, så uret altid er synligt
+    const mobileQuery = '(max-width: 900px), (pointer: coarse)';
+    let isMobile = $state(window.matchMedia(mobileQuery).matches);
+    let guessDisplay = $derived(
+        guessInput.length > 2 ? `${guessInput.slice(0, -2)}:${guessInput.slice(-2)}` : guessInput
+    );
 
     onMount(() => {
+        const mq = window.matchMedia(mobileQuery);
+        mq.addEventListener('change', (e) => isMobile = e.matches);
+
         socket = io();
 
         socket.on('connect', () => {
@@ -64,7 +66,6 @@
             currentClock = data.clock;
             timeLeft = data.timeLeft;
             gameState = "PLAYING";
-            console.log(`[ClockTest] Correct answer: ${formatClockForConsole(data.clock)} (digits: ${formatAnswerDigits(data.clock)})`);
             setTimeout(drawClock, 10);
         });
 
@@ -75,7 +76,6 @@
         socket.on('new-round', (data) => {
             currentClock = data.clock;
             players = data.players;
-            console.log(`[ClockTest] Correct answer: ${formatClockForConsole(data.clock)} (digits: ${formatAnswerDigits(data.clock)})`);
 
             // Konfetti ved rigtigt gæt (hvis vi selv er den spiller der gættede det, eller bare for at fejre!)
             confetti({
@@ -123,10 +123,29 @@
     }
 
     function submitGuess(e) {
-        if (e.key === 'Enter') {
-            socket.emit('submit-guess', { roomId: currentRoomId, guess: guessInput.trim().replace(/[:.]/g, "") });
-            guessInput = "";
-        }
+        if (e.key === 'Enter') sendGuess();
+    }
+
+    function sendGuess() {
+        if (!guessInput) return;
+        socket.emit('submit-guess', { roomId: currentRoomId, guess: guessInput.trim().replace(/[:.]/g, "") });
+        guessInput = "";
+    }
+
+    function pressDigit(d) {
+        if (guessInput.length < 4) guessInput += d;
+    }
+
+    function erase() {
+        guessInput = guessInput.slice(0, -1);
+    }
+
+    // Fysisk tastatur virker stadig, når taltastaturet vises (fx smalt vindue på computer)
+    function handleKeydown(e) {
+        if (!isMobile || gameState !== "PLAYING") return;
+        if (/^[0-9]$/.test(e.key)) pressDigit(e.key);
+        else if (e.key === 'Backspace') erase();
+        else if (e.key === 'Enter') { e.preventDefault(); sendGuess(); }
     }
 
     function triggerShake() {
@@ -236,6 +255,8 @@
     });
 </script>
 
+<svelte:window onkeydown={handleKeydown} />
+
 <div class="app-container {isShaking ? 'shake' : ''}">
     
     {#if gameState === "LOBBY_SELECT"}
@@ -299,14 +320,28 @@
             </div>
             
             <div class="input-area">
-                <input 
-                    type="text" 
-                    bind:value={guessInput} 
-                    onkeypress={submitGuess}
-                    placeholder="HH:MM" 
-                    class="huge-input"
-                    autofocus
-                />
+                {#if isMobile}
+                    <div class="guess-display" aria-live="polite">
+                        {#if guessInput}{guessDisplay}{:else}<span class="placeholder">HH:MM</span>{/if}
+                    </div>
+                    <div class="keypad">
+                        {#each ['1','2','3','4','5','6','7','8','9'] as d}
+                            <button type="button" class="key" onclick={() => pressDigit(d)}>{d}</button>
+                        {/each}
+                        <button type="button" class="key" aria-label="Slet" onclick={erase}>⌫</button>
+                        <button type="button" class="key" onclick={() => pressDigit('0')}>0</button>
+                        <button type="button" class="key key-ok" onclick={sendGuess}>OK</button>
+                    </div>
+                {:else}
+                    <input 
+                        type="text" 
+                        bind:value={guessInput} 
+                        onkeypress={submitGuess}
+                        placeholder="HH:MM" 
+                        class="huge-input"
+                        autofocus
+                    />
+                {/if}
             </div>
 
             <div class="sidebar glass">
@@ -356,8 +391,12 @@
         overflow: hidden;
     }
 
+    :global(*, *::before, *::after) {
+        box-sizing: border-box;
+    }
+
     .app-container {
-        width: 100vw;
+        width: 100%;
         height: 100vh;
         display: flex;
         justify-content: center;
@@ -561,6 +600,80 @@
         40% { color: white; text-shadow: .25em 0 0 rgba(0,0,0,0), .5em 0 0 rgba(0,0,0,0); }
         60% { text-shadow: .25em 0 0 white, .5em 0 0 rgba(0,0,0,0); }
         80%, 100% { text-shadow: .25em 0 0 white, .5em 0 0 white; }
+    }
+
+    /* Mobil */
+    @media (max-width: 900px), (pointer: coarse) {
+        :global(body) { overflow: hidden auto; }
+
+        .app-container {
+            height: auto;
+            min-height: 100vh;
+            min-height: 100dvh;
+            padding: 8px;
+        }
+
+        .card { padding: 24px 18px; }
+        .neon-text { font-size: 2rem; }
+        .preview-clock { display: none; }
+        .join-group { display: flex; gap: 10px; }
+        .join-group .code-input { flex: 1; min-width: 0; margin: 0; }
+        .podium { gap: 12px; margin: 24px 0; }
+
+        .game-layout {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 100%;
+            max-width: 420px;
+            height: auto;
+            align-items: stretch;
+        }
+
+        .top-bar { padding: 6px; border-radius: 16px; }
+        .stat .val { font-size: 1.3rem; }
+
+        .clock-display canvas {
+            width: min(100%, 36vh);
+            height: auto;
+            aspect-ratio: 1;
+        }
+
+        .guess-display {
+            font-size: 2.2rem;
+            font-weight: 700;
+            text-align: center;
+            padding: 4px;
+            margin-bottom: 8px;
+            border-radius: 14px;
+            background: rgba(78, 204, 163, 0.05);
+            border: 2px solid rgba(78, 204, 163, 0.3);
+        }
+        .guess-display .placeholder { opacity: 0.3; }
+
+        .keypad {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+        }
+
+        .key {
+            min-height: clamp(44px, 7.5vh, 60px);
+            font: 700 1.5rem 'Outfit', sans-serif;
+            color: #fff;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 12px;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .key:active { background: rgba(78, 204, 163, 0.35); }
+        .key-ok { background: #4ecca3; color: #1a1a2e; }
+
+        .sidebar { height: auto; padding: 8px 12px; border-radius: 16px; }
+        .sidebar h3 { display: none; }
+        .leader-row { padding: 4px 0; }
     }
 </style>
 
