@@ -17,6 +17,18 @@
     let isHost = $derived(players.find(p => p.id === socket?.id)?.isHost || false);
     let leaderboard = $derived([...players].sort((a, b) => b.score - a.score));
 
+    let isLightView = $derived(gameState === "LOBBY_SELECT" || gameState === "IN_LOBBY");
+
+    // Smeltende ure i baggrunden: placering, bredde og hældning
+    const meltingClocks = [
+        { shape: 'melt-a', style: 'top: 4%; left: -6%; width: 34vmin; rotate: -14deg' },
+        { shape: 'melt-b', style: 'top: 9%; right: 7%; width: 17vmin; rotate: 11deg' },
+        { shape: 'melt-b', style: 'top: 74%; left: 40%; width: 11vmin; rotate: 7deg' },
+        { shape: 'melt-a', style: 'top: 52%; right: -5%; width: 27vmin; rotate: 16deg' },
+        { shape: 'melt-b', style: 'bottom: 2%; left: 3%; width: 22vmin; rotate: -9deg' },
+        { shape: 'melt-a', style: 'bottom: 5%; right: 26%; width: 13vmin; rotate: -5deg' }
+    ];
+
     // UI Effekter
     let isShaking = $state(false);
     let canvas;
@@ -48,7 +60,6 @@
             currentRoomId = data.roomId;
             players = data.players;
             gameState = "IN_LOBBY";
-            window.history.pushState({}, '', `?room=${data.roomId}`);
         });
 
         socket.on('player-joined', (updatedPlayers) => {
@@ -102,10 +113,6 @@
         });
 
         socket.on('error', (msg) => alert(msg));
-
-        const urlParams = new URLSearchParams(window.location.search);
-        const roomFromUrl = urlParams.get('room');
-        if (roomFromUrl) roomIdInput = roomFromUrl;
     });
 
     function createLobby() {
@@ -257,8 +264,32 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="app-container {isShaking ? 'shake' : ''}" class:light={gameState === "LOBBY_SELECT"}>
+<div class="app-container {isShaking ? 'shake' : ''}" class:light={isLightView}>
     
+    {#if isLightView}
+        <div class="clock-bg" aria-hidden="true">
+            <svg width="0" height="0">
+                <symbol id="melt-a" viewBox="0 0 200 260">
+                    <g fill="none" stroke="#1f3a5f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+                    <path fill="#fff" d="M100 10C155 8 192 45 188 95C185 130 160 138 156 165C153 190 162 232 143 236C125 240 130 185 112 172C95 160 80 182 62 172C30 156 10 135 12 95C14 45 48 12 100 10Z"/>
+                    <path d="M100 22v14M174 92h-14M27 94h14M152 40l-9 10M47 42l10 10M158 132l-11-6M42 136l11-8"/>
+                    <path d="M100 95Q96 70 100 48M100 95Q125 112 132 140Q136 158 140 166"/>
+                    </g>
+                </symbol>
+                <symbol id="melt-b" viewBox="0 0 200 260">
+                    <g fill="none" stroke="#1f3a5f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+                    <path fill="#fff" d="M22 70C40 25 100 12 145 28C188 45 196 90 170 112C150 130 120 118 104 138C90 156 100 238 76 240C52 242 70 165 52 140C36 122 8 104 22 70Z"/>
+                    <path d="M97 34l2 13M172 74l-14 2M34 80l14 2M144 44l-8 10M52 46l9 10M139 108l-9-9"/>
+                    <path d="M98 76Q120 66 138 52M98 76Q80 100 82 132Q86 165 76 196"/>
+                    </g>
+                </symbol>
+            </svg>
+            {#each meltingClocks as clock}
+                <svg class="melting" style={clock.style} viewBox="0 0 200 260"><use href="#{clock.shape}" /></svg>
+            {/each}
+        </div>
+    {/if}
+
     {#if gameState === "LOBBY_SELECT"}
         <main class="start">
             <h1>Clockwise</h1>
@@ -269,35 +300,32 @@
             <hr />
 
             <div class="start-join">
-                <input type="text" bind:value={roomIdInput} placeholder="Rumkode" aria-label="Rumkode" />
+                <input type="text" bind:value={roomIdInput} placeholder="Rumkode" aria-label="Rumkode" autocomplete="off" />
                 <button onclick={joinLobby}>Deltag</button>
             </div>
         </main>
 
     {:else if gameState === "IN_LOBBY"}
-        <div class="card glass">
-            <div class="lobby-header">
-                <span class="badge">KODE: {currentRoomId}</span>
-                <h1 class="neon-text">VENTEVÆRELSE</h1>
-            </div>
-            
-            <div class="player-grid">
-                {#each players as player}
-                    <div class="player-card">
-                        <div class="avatar">{player.name[0]}</div>
-                        <div class="p-name">{player.name} {player.isHost ? "👑" : ""}</div>
-                    </div>
-                {/each}
-            </div>
+        <main class="start">
+            <h1>Venteværelse</h1>
 
-            <div class="lobby-footer">
-                {#if isHost}
-                    <button class="btn-primary" onclick={startGame} disabled={players.length < 1}>START SPILLET</button>
-                {:else}
-                    <div class="loading-dots">Venter på værten</div>
-                {/if}
-            </div>
-        </div>
+            <p class="room-code">Rumkode <strong>{currentRoomId}</strong></p>
+
+            <ul class="player-list">
+                {#each players as player}
+                    <li>
+                        <span>{player.name}</span>
+                        {#if player.isHost}<small>Vært</small>{/if}
+                    </li>
+                {/each}
+            </ul>
+
+            {#if isHost}
+                <button class="start-primary" onclick={startGame}>Start spillet</button>
+            {:else}
+                <p class="waiting">Venter på værten …</p>
+            {/if}
+        </main>
 
     {:else if gameState === "PLAYING"}
         <div class="game-layout">
@@ -402,7 +430,61 @@
         color: #1f2328;
     }
 
+    .clock-bg {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+    }
+
+    .melting {
+        position: absolute;
+        aspect-ratio: 200 / 260;
+    }
+
+    .clock-bg .melting {
+        opacity: 0.22;
+    }
+
+    .room-code {
+        margin: 0;
+        text-align: center;
+    }
+
+    .room-code strong {
+        display: block;
+        font-size: 2rem;
+        letter-spacing: 0.2em;
+        color: #1f3a5f;
+    }
+
+    .player-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        background: #fff;
+        border: 1px solid #c9ccd1;
+        border-radius: 6px;
+        max-height: 40vh;
+        overflow-y: auto;
+    }
+
+    .player-list li {
+        display: flex;
+        justify-content: space-between;
+        padding: 12px 14px;
+        border-bottom: 1px solid #dcdee1;
+    }
+
+    .player-list li:last-child { border-bottom: 0; }
+
+    .waiting {
+        margin: 0;
+        text-align: center;
+    }
+
     .start {
+        position: relative;
         width: 100%;
         max-width: 320px;
         padding: 16px;
@@ -654,17 +736,6 @@
         z-index: 1000;
     }
 
-    .loading-dots:after {
-        content: ' .';
-        animation: dots 1.5s steps(5, end) infinite;
-    }
-
-    @keyframes dots {
-        0%, 20% { color: rgba(0,0,0,0); text-shadow: .25em 0 0 rgba(0,0,0,0), .5em 0 0 rgba(0,0,0,0); }
-        40% { color: white; text-shadow: .25em 0 0 rgba(0,0,0,0), .5em 0 0 rgba(0,0,0,0); }
-        60% { text-shadow: .25em 0 0 white, .5em 0 0 rgba(0,0,0,0); }
-        80%, 100% { text-shadow: .25em 0 0 white, .5em 0 0 white; }
-    }
 
     /* Mobil */
     @media (max-width: 900px), (pointer: coarse) {
